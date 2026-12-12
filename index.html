@@ -1,8 +1,89 @@
 <!DOCTYPE html>
 <html lang="en">
-<script>(function(){try{var m=localStorage.getItem('color-mode');if(m)document.documentElement.setAttribute('data-theme',m);}catch(e){}})()</script>
 <head>
   <meta charset="UTF-8">
+  <script>
+    // Pick one hue before CSS or page content can paint. Both modes reuse it.
+    const applyTheme = (function () {
+      const hue = Math.floor(Math.random() * 360);
+      const complement = (hue + 180) % 360;
+
+      function hslToRgb(h, s, l) {
+        h /= 360; s /= 100; l /= 100;
+        if (s === 0) return [Math.round(l * 255), Math.round(l * 255), Math.round(l * 255)];
+        function f(p, q, t) {
+          if (t < 0) t += 1; if (t > 1) t -= 1;
+          if (t < 1/6) return p + (q - p) * 6 * t;
+          if (t < 1/2) return q;
+          if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+          return p;
+        }
+        var q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+        return [Math.round(f(p, q, h + 1/3) * 255),
+                Math.round(f(p, q, h) * 255),
+                Math.round(f(p, q, h - 1/3) * 255)];
+      }
+
+      function toHex(r, g, b) {
+        return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+      }
+
+      function luminance(r, g, b) {
+        function s(c) { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+        return 0.2126 * s(r) + 0.7152 * s(g) + 0.0722 * s(b);
+      }
+
+      function contrastVsBg(bgLum, r, g, b) {
+        var l = luminance(r, g, b);
+        return (Math.max(bgLum, l) + 0.05) / (Math.min(bgLum, l) + 0.05);
+      }
+
+      function inkColor(bgLum, h, lightness, isDark, minRatio) {
+        let rgb = hslToRgb(h, 55, lightness);
+        while (contrastVsBg(bgLum, ...rgb) < minRatio && lightness > 0 && lightness < 100) {
+          lightness += isDark ? 1 : -1;
+          rgb = hslToRgb(h, 55, lightness);
+        }
+        return { rgb, hex: toHex(...rgb) };
+      }
+
+      return function (isDark) {
+        const root = document.documentElement.style;
+        document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+        const bgRgb = isDark ? hslToRgb(hue, 12, 11) : hslToRgb(hue, 10, 89);
+        const bgHex = toHex(...bgRgb);
+        const bgLum = luminance(...bgRgb);
+        const pri = inkColor(bgLum, hue, isDark ? 72 : 32, isDark, 4.5);
+        const accent = inkColor(bgLum, complement, isDark ? 68 : 40, isDark, 3);
+        const accentMidHex = toHex(...(isDark ? hslToRgb(complement, 25, 18) : hslToRgb(complement, 35, 85)));
+        const [pr, pg, pb] = pri.rgb;
+        const [ar, ag, ab] = accent.rgb;
+
+        root.backgroundColor = bgHex;
+        root.setProperty('--c-dark', pri.hex);
+        root.setProperty('--c-dark-rgb', pr + ',' + pg + ',' + pb);
+        root.setProperty('--c-text', 'rgba(' + pr + ',' + pg + ',' + pb + ',0.82)');
+        root.setProperty('--c-text-muted', 'rgba(' + pr + ',' + pg + ',' + pb + ',0.52)');
+        root.setProperty('--c-bg', bgHex);
+
+        root.setProperty('--c-accent', pri.hex);
+        root.setProperty('--c-accent-muted', 'rgba(' + pr + ',' + pg + ',' + pb + ',0.62)');
+        root.setProperty('--c-accent-faint', 'rgba(' + pr + ',' + pg + ',' + pb + ',0.40)');
+
+        root.setProperty('--c-hero-bg', bgHex);
+        root.setProperty('--c-hero-bg-50', 'rgba(' + bgRgb[0] + ',' + bgRgb[1] + ',' + bgRgb[2] + ',0.50)');
+
+        root.setProperty('--portrait-spot', accent.hex);
+        root.setProperty('--c-gold', accent.hex);
+        root.setProperty('--c-gold-rgb', ar + ',' + ag + ',' + ab);
+        root.setProperty('--c-gold-mid', accentMidHex);
+      };
+    })();
+
+    let mode;
+    try { mode = localStorage.getItem('color-mode'); } catch (e) {}
+    applyTheme(mode === 'dark' || (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches));
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Matti Besser — Senior UX Designer based in Augsburg. Specialising in product discovery, design systems, and user-centred product design across B2B SaaS, health tech, and greentech.">
 
@@ -642,193 +723,24 @@
       let dots = [];
       let ink, frame, startTime;
 
-      // ---- Harmonious colour scheme per session ----
-      function hslToRgb(h, s, l) {
-        h /= 360; s /= 100; l /= 100;
-        if (s === 0) return [Math.round(l * 255), Math.round(l * 255), Math.round(l * 255)];
-        function f(p, q, t) {
-          if (t < 0) t += 1; if (t > 1) t -= 1;
-          if (t < 1/6) return p + (q - p) * 6 * t;
-          if (t < 1/2) return q;
-          if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
-          return p;
-        }
-        var q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
-        return [Math.round(f(p, q, h + 1/3) * 255),
-                Math.round(f(p, q, h) * 255),
-                Math.round(f(p, q, h - 1/3) * 255)];
+      const toggle = document.getElementById('theme-toggle');
+      function updateToggle() {
+        const dark = document.documentElement.dataset.theme === 'dark';
+        toggle.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+        toggle.setAttribute('aria-pressed', String(dark));
       }
-
-      function toHex(r, g, b) {
-        return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
-      }
-
-      function luminance(r, g, b) {
-        function s(c) { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
-        return 0.2126 * s(r) + 0.7152 * s(g) + 0.0722 * s(b);
-      }
-
-      function contrastVsBg(bgLum, r, g, b) {
-        var l = luminance(r, g, b);
-        return (Math.max(bgLum, l) + 0.05) / (Math.min(bgLum, l) + 0.05);
-      }
-
-      function enforceContrast(bgLum, h, s, l, minRatio) {
-        var rgb = hslToRgb(h, s, l);
-        while (contrastVsBg(bgLum, rgb[0], rgb[1], rgb[2]) < minRatio && l > 8) {
-          l--;
-          rgb = hslToRgb(h, s, l);
-        }
-        return { rgb: rgb, hex: toHex(rgb[0], rgb[1], rgb[2]), l: l };
-      }
-
-      function enforceContrastLight(bgLum, h, s, l, minRatio) {
-        var rgb = hslToRgb(h, s, l);
-        while (contrastVsBg(bgLum, rgb[0], rgb[1], rgb[2]) < minRatio && l < 96) {
-          l++;
-          rgb = hslToRgb(h, s, l);
-        }
-        return { rgb: rgb, hex: toHex(rgb[0], rgb[1], rgb[2]), l: l };
-      }
-
-      // ---- Mode state ----
-      var sessionColors = null;
-      var currentMode   = null;
-
-      function systemPrefersDark() {
-        return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-      }
-      function storedMode() {
-        try { return localStorage.getItem('color-mode'); } catch(e) { return null; }
-      }
-      function currentIsDark() {
-        var s = storedMode();
-        return s === 'dark' ? true : s === 'light' ? false : systemPrefersDark();
-      }
-
-      function applyScheme(colors, isDark) {
-        var hues = colors.map(function (c) { return c.h; });
-        hues.sort(function (a, b) { return a - b; });
-        var medianH = hues[Math.floor(hues.length / 2)];
-
-        var analogic = [], complement = [];
-        for (var i = 0; i < colors.length; i++) {
-          var diff = Math.abs(colors[i].h - medianH);
-          if (diff > 180) diff = 360 - diff;
-          if (diff < 90) analogic.push(colors[i]);
-          else complement.push(colors[i]);
-        }
-        if (analogic.length === 0) { analogic = colors.slice(0, 4); complement = colors.slice(4); }
-        if (complement.length === 0) { complement = analogic.splice(-2, 2); }
-
-        analogic.sort(function (a, b) { return luminance(a.r, a.g, a.b) - luminance(b.r, b.g, b.b); });
-        complement.sort(function (a, b) { return luminance(a.r, a.g, a.b) - luminance(b.r, b.g, b.b); });
-
-        var bgH = analogic[0].h;
-        var bgRgb = isDark ? hslToRgb(bgH, 12, 11) : hslToRgb(bgH, 10, 89);
-        var bgHex = toHex(bgRgb[0], bgRgb[1], bgRgb[2]);
-        var bgLum = luminance(bgRgb[0], bgRgb[1], bgRgb[2]);
-
-        var pri = isDark
-          ? enforceContrastLight(bgLum, analogic[0].h, analogic[0].s, 72, 4.5)
-          : enforceContrast(bgLum, analogic[0].h, analogic[0].s, analogic[0].l, 4.5);
-        var pr = pri.rgb[0], pg = pri.rgb[1], pb = pri.rgb[2];
-
-        var accentSrc = complement[0] || analogic[0];
-        var accent = isDark
-          ? enforceContrastLight(bgLum, accentSrc.h, accentSrc.s, 68, 3.0)
-          : enforceContrast(bgLum, accentSrc.h, accentSrc.s, accentSrc.l, 3.0);
-        var accentMidRgb = isDark
-          ? hslToRgb(accentSrc.h, Math.max(10, accentSrc.s - 30), 18)
-          : hslToRgb(accentSrc.h, Math.max(15, accentSrc.s - 20), 85);
-        var accentMidHex = toHex(accentMidRgb[0], accentMidRgb[1], accentMidRgb[2]);
-
-        var root = document.documentElement.style;
-        var ar = accent.rgb[0], ag = accent.rgb[1], ab = accent.rgb[2];
-
-        root.setProperty('--c-dark', pri.hex);
-        root.setProperty('--c-dark-rgb', pr + ',' + pg + ',' + pb);
-        root.setProperty('--c-text', 'rgba(' + pr + ',' + pg + ',' + pb + ',0.82)');
-        root.setProperty('--c-text-muted', 'rgba(' + pr + ',' + pg + ',' + pb + ',0.52)');
-        root.setProperty('--c-bg', bgHex);
-
-        root.setProperty('--c-accent', pri.hex);
-        root.setProperty('--c-accent-muted', 'rgba(' + pr + ',' + pg + ',' + pb + ',0.62)');
-        root.setProperty('--c-accent-faint', 'rgba(' + pr + ',' + pg + ',' + pb + ',0.40)');
-
-        root.setProperty('--c-hero-bg', bgHex);
-        root.setProperty('--c-hero-bg-50', 'rgba(' + bgRgb[0] + ',' + bgRgb[1] + ',' + bgRgb[2] + ',0.50)');
-
-        root.setProperty('--portrait-spot', accent.hex);
-        root.setProperty('--c-gold', accent.hex);
-        root.setProperty('--c-gold-rgb', ar + ',' + ag + ',' + ab);
-        root.setProperty('--c-gold-mid', accentMidHex);
-
+      updateToggle();
+      toggle.addEventListener('click', function () {
+        applyTheme(document.documentElement.dataset.theme !== 'dark');
+        try { localStorage.setItem('color-mode', document.documentElement.dataset.theme); } catch (e) {}
+        updateToggle();
         refreshInk();
-        if (analogic[0].name) root.setProperty('--c-accent-name', '"' + analogic[0].name + '"');
-      }
-
-      function setMode(isDark) {
-        currentMode = isDark ? 'dark' : 'light';
-        try { localStorage.setItem('color-mode', currentMode); } catch(e) {}
-        document.documentElement.setAttribute('data-theme', currentMode);
-        if (sessionColors) applyScheme(sessionColors, isDark);
-        else refreshInk();
-        var btn = document.getElementById('theme-toggle');
-        if (btn) {
-          btn.setAttribute('aria-label', isDark ? 'Switch to light mode' : 'Switch to dark mode');
-          btn.setAttribute('aria-pressed', String(isDark));
-        }
-      }
-
-      // ---- Fetch the scheme from The Color API ----
-      var seedHue = Math.floor(Math.random() * 360);
-      fetch('https://www.thecolorapi.com/scheme?hsl=' + seedHue + ',55,32&mode=analogic-complement&count=6&format=json')
-        .then(function (res) { return res.json(); })
-        .then(function (data) {
-          var colors = data.colors.map(function (c) {
-            return {
-              hex: c.hex.value,
-              r: c.rgb.r, g: c.rgb.g, b: c.rgb.b,
-              h: c.hsl.h, s: c.hsl.s, l: c.hsl.l,
-              name: c.name.value
-            };
-          });
-          applyScheme(colors, currentIsDark());
-          sessionColors = colors;
-        })
-        .catch(function () {
-          // Keep the built-in theme if the palette service is unavailable.
-        });
-
-      // Respond to OS preference changes when no manual override is set
-      if (window.matchMedia) {
-        window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function(e) {
-          if (!storedMode()) setMode(e.matches);
-        });
-      }
-
-      // Toggle click
-      var toggleBtn = document.getElementById('theme-toggle');
-      if (toggleBtn) toggleBtn.addEventListener('click', function() {
-        setMode(currentMode !== 'dark');
       });
 
-      // Set initial mode state from preference
-      (function() {
-        var isDark = currentIsDark();
-        currentMode = isDark ? 'dark' : 'light';
-        document.documentElement.setAttribute('data-theme', currentMode);
-        var btn = document.getElementById('theme-toggle');
-        if (btn) {
-          btn.setAttribute('aria-label', isDark ? 'Switch to light mode' : 'Switch to dark mode');
-          btn.setAttribute('aria-pressed', String(isDark));
-        }
-      })();
-
-      // Sample the square source once per density, independently of screen size.
-      const settleTime = 530;
-      const duration = 1800;
+      // The first few dots appear immediately. The rest arrive in staggered waves.
+      const arrivalWindow = 2400;
+      const flightTime = 1100;
+      const duration = arrivalWindow + flightTime;
       let rows = 0;
       function samplePortrait(count) {
         const sample = document.createElement('canvas');
@@ -847,23 +759,29 @@
           const darkness = 1 - (0.299 * pixels[k] + 0.587 * pixels[k + 1] + 0.114 * pixels[k + 2]) / 255;
           if (darkness < 0.19) continue;
 
-          // Distance from the line across the two lenses in the source photo.
-          const u = (i % count + 0.5) / count;
-          const v = (Math.floor(i / count) + 0.5) / count;
-          const distance = Math.hypot(Math.max(0, Math.abs(u - 0.34) - 0.19), 1.2 * (v - 0.416));
-          const angle = Math.random() * Math.PI * 2;
-          const offset = 2 + Math.random() * 12;
           dots.push({
-            u, v, radius: 0.55 * Math.pow(darkness, 0.87),
-            dx: Math.cos(angle) * offset, dy: Math.sin(angle) * offset,
-            delay: Math.min(duration - settleTime, distance * 1590 + Math.random() * 225)
+            u: (i % count + 0.5) / count,
+            v: (Math.floor(i / count) + 0.5) / count,
+            radius: 0.55 * Math.pow(darkness, 0.87),
+            // Normalised starting positions keep the flight paths responsive on resize.
+            startX: Math.random(), startY: Math.random(),
+            delay: Math.random() * arrivalWindow
           });
+        }
+
+        const leadCount = Math.min(50, dots.length);
+        for (let i = 0; i < leadCount; i++) {
+          const dot = dots[Math.floor(i * dots.length / leadCount)];
+          dot.lead = true;
+          dot.delay = 0;
         }
       }
 
-      let size, left, top, spacing;
+      let size, left, top, spacing, width, height;
       function layoutPortrait() {
         const bounds = hero.getBoundingClientRect();
+        width = bounds.width;
+        height = bounds.height;
         const stacked = getComputedStyle(hero).display === 'block';
         const count = stacked && bounds.width < 600 ? 126 : 190;
         if (count !== rows) samplePortrait(count);
@@ -894,11 +812,19 @@
         ctx.fillStyle = ink;
         ctx.beginPath();
         for (const dot of dots) {
-          const progress = Math.max(0, Math.min(1, (elapsed - dot.delay) / settleTime));
-          const scatter = (1 - progress) ** 3;
-          const x = left + dot.u * size + scatter * dot.dx * spacing;
-          const y = top + dot.v * size + scatter * dot.dy * spacing;
-          const r = dot.radius * spacing * (1 - 0.68 * scatter);
+          if (elapsed < dot.delay) continue;
+          let x = left + dot.u * size;
+          let y = top + dot.v * size;
+          let r = dot.radius * spacing;
+          const t = (elapsed - dot.delay) / (dot.lead ? 1600 : flightTime);
+          if (t < 1) {
+            // Fly in from across the hero, growing from zero as each dot appears.
+            const ease = t < 0.5 ? 4 * t ** 3 : 1 - 4 * (1 - t) ** 3;
+            x += (dot.startX * width - x) * (1 - ease);
+            y += (dot.startY * height - y) * (1 - ease);
+            r = dot.lead ? 1.5 + (r - 1.5) * ease : r * ease;
+          }
+          if (r < 0.1) continue;
           ctx.moveTo(x + r, y);
           ctx.arc(x, y, r, 0, Math.PI * 2);
         }
@@ -911,6 +837,11 @@
       }
 
       function animate(now) {
+        // Wait for the first ResizeObserver layout before starting the clock.
+        if (!width) {
+          frame = requestAnimationFrame(animate);
+          return;
+        }
         if (startTime === undefined) startTime = now;
         const elapsed = now - startTime;
         draw(elapsed);
